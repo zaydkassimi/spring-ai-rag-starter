@@ -4,14 +4,43 @@ server:
 spring:
   application:
     name: spring-ai-rag-starter
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:ollama}
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ragdb}
+    username: ${SPRING_DATASOURCE_USERNAME:rag}
+    password: ${SPRING_DATASOURCE_PASSWORD:rag}
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+  ai:
+    vectorstore:
+      pgvector:
+        # Creates the vector_store table on startup.
+        initialize-schema: true
+        # A different embedding model usually needs different vector dimensions.
+        # Drop the vector table and re-ingest when this changes.
+        dimensions: ${VECTOR_DIMENSIONS:768}
 
-# Placeholder profile: 100% local with Ollama, no API key needed. Vars in .env.example.
+# 100% local with Ollama, no API key needed. Variables in .env.example.
 ---
 spring:
   config:
     activate:
       on-profile: ollama
   ai:
+    # With both model starters on the classpath, every model type must name its
+    # provider. Any value other than "openai" disables the OpenAI beans, which
+    # would otherwise demand an API key at startup.
+    model:
+      chat: ollama
+      embedding: ollama
+      image: ollama
+      moderation: ollama
+      audio:
+        speech: ollama
+        transcription: ollama
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       chat:
@@ -19,17 +48,25 @@ spring:
       embedding:
         model: ${OLLAMA_EMBED_MODEL:nomic-embed-text}
 
-# Placeholder profile: hosted models, API key required from the environment. Vars in .env.example.
+# Cloud models, API key required from the environment. Variables in .env.example.
 ---
 spring:
   config:
     activate:
       on-profile: openai
   ai:
+    model:
+      chat: openai
+      embedding: openai
     openai:
       api-key: ${OPENAI_API_KEY}
-      base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
       chat:
-        model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
+        options:
+          model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
       embedding:
-        model: ${OPENAI_EMBED_MODEL:text-embedding-3-small}
+        options:
+          model: ${OPENAI_EMBED_MODEL:text-embedding-3-small}
+    vectorstore:
+      pgvector:
+        dimensions: ${VECTOR_DIMENSIONS:1536}

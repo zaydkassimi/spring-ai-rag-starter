@@ -10,7 +10,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+// Schema init is off so the context starts without a database.
+@SpringBootTest(properties = "spring.ai.vectorstore.pgvector.initialize-schema=false")
 @AutoConfigureMockMvc
 class SpringAiRagStarterApplicationTests {
 
