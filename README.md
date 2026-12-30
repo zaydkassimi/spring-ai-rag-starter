@@ -16,7 +16,7 @@ Chat with your PDFs. Full-stack RAG starter with Spring AI, pgvector and Next.js
 - [x] Step 1: Project scaffold (Spring Boot backend, Docker Compose, repo setup)
 - [x] Step 2: PDF ingestion (chunking and embeddings into pgvector)
 - [x] Step 3: Chat endpoint with retrieval and source citations
-- [ ] Step 4: Next.js chat frontend showing answers with sources
+- [x] Step 4: Next.js chat frontend showing answers with sources
 - [ ] Step 5: Ollama local profile and OpenAI/Groq cloud profiles
 
 ## Getting started
@@ -121,6 +121,35 @@ Retrieval is configured with environment variables:
 |--------------------------|---------|--------------------------------------|
 | `RAG_TOP_K`              | 4       | Maximum number of chunks per question |
 | `RAG_SIMILARITY_THRESHOLD` | 0.5   | Minimum similarity score for a chunk  |
+
+## Frontend (step 4)
+
+The Next.js frontend is a single page: documents on the left, chat on the right,
+dark theme, stacked on mobile. The browser only talks to the Next.js origin;
+a rewrite in `frontend/next.config.ts` proxies `/api` requests to the Spring Boot
+backend, so the backend needs no CORS configuration.
+
+```bash
+# Full local run sequence, backend first
+docker compose up -d postgres
+mvn -f backend/pom.xml spring-boot:run
+
+# Second terminal, frontend next
+cd frontend
+npm install
+npm run dev
+# Open http://localhost:3000
+```
+
+The rewrite target defaults to `http://localhost:8080`. Override it with
+`NEXT_PUBLIC_API_URL` or the server-side `API_URL`, see `frontend/.env.example`.
+
+In the browser: drop a PDF, TXT, or MD file into the documents panel (up to
+10 MB, progress and API errors are shown inline), then ask questions in the
+chat panel. Every answer lists the source chunks it came from.
+
+> Screenshot placeholder for step 6: replace this line with a screenshot of the
+> chat page once screenshots exist.
 
 ## Switching the embedding provider
 
