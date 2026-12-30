@@ -4,13 +4,8 @@ server:
 spring:
   application:
     name: spring-ai-rag-starter
-  profiles:
-    group:
-      local-ai: ollama
-      cloud: openai
 
-# Placeholder profile: 100% local with Ollama, no API key needed.
-# Values come from environment variables only. See .env.example.
+# Placeholder profile: 100% local with Ollama, no API key needed. Vars in .env.example.
 ---
 spring:
   config:
@@ -24,8 +19,7 @@ spring:
       embedding:
         model: ${OLLAMA_EMBED_MODEL:nomic-embed-text}
 
-# Placeholder profile: hosted models with an API key from the environment.
-# Values come from environment variables only. See .env.example.
+# Placeholder profile: hosted models, API key required from the environment. Vars in .env.example.
 ---
 spring:
   config:
@@ -33,7 +27,7 @@ spring:
       on-profile: openai
   ai:
     openai:
-      api-key: ${OPENAI_API_KEY:}
+      api-key: ${OPENAI_API_KEY}
       base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
       chat:
         model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}

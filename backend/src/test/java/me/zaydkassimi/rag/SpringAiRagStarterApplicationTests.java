@@ -18,10 +18,6 @@ class SpringAiRagStarterApplicationTests {
     private MockMvc mockMvc;
 
     @Test
-    void contextLoads() {
-    }
-
-    @Test
     void healthEndpointReturnsUpWithProjectName() throws Exception {
         mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
