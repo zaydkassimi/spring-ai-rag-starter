@@ -23,6 +23,13 @@ spring:
         # Drop the vector table and re-ingest when this changes.
         dimensions: ${VECTOR_DIMENSIONS:768}
 
+rag:
+  chat:
+    # Retrieval for POST /api/chat: how many chunks to fetch and the minimum
+    # similarity score a chunk needs to be used.
+    top-k: ${RAG_TOP_K:4}
+    similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.5}
+
 # 100% local with Ollama, no API key needed. Variables in .env.example.
 ---
 spring:

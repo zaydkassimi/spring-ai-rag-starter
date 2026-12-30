@@ -15,13 +15,17 @@ Chat with your PDFs. Full-stack RAG starter with Spring AI, pgvector and Next.js
 
 - [x] Step 1: Project scaffold (Spring Boot backend, Docker Compose, repo setup)
 - [x] Step 2: PDF ingestion (chunking and embeddings into pgvector)
-- [ ] Step 3: Chat endpoint with retrieval and source citations
+- [x] Step 3: Chat endpoint with retrieval and source citations
 - [ ] Step 4: Next.js chat frontend showing answers with sources
 - [ ] Step 5: Ollama local profile and OpenAI/Groq cloud profiles
 
 ## Getting started
 
 ```bash
+# Pull the models used by the local profile (first run only)
+ollama pull qwen2.5:3b
+ollama pull nomic-embed-text
+
 # Start PostgreSQL with pgvector
 docker compose up -d postgres
 
@@ -62,6 +66,61 @@ curl -F "file=@./photo.png" http://localhost:8080/api/documents
 
 Every chunk is stored with three metadata fields: `source` (file name),
 `chunkIndex` (0-based position) and `uploadedAt` (fixed-width UTC timestamp).
+
+## Chatting (step 3)
+
+`POST /api/chat` retrieves the chunks closest to your question and asks the chat
+model to answer only from them. The default chat model is `qwen2.5:3b`; set
+`OLLAMA_CHAT_MODEL` to use another installed model without touching the config.
+
+```bash
+# Ask a question about the ingested documents
+curl -X POST http://localhost:8080/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"question":"Which Spring Boot version does the backend use?"}'
+
+# Blank and missing questions are rejected
+curl -X POST http://localhost:8080/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"question":"   "}'
+# HTTP 400 {"error":"Question must not be blank."}
+```
+
+A real response from a local run (Ollama `qwen3:4b-instruct`, `fact-check.txt`
+and `sample-notes.txt` ingested):
+
+```json
+{
+  "answer": "The spring-ai-rag-starter backend uses Spring Boot 3.5.16.",
+  "sources": [
+    {
+      "source": "fact-check.txt",
+      "chunkIndex": 0,
+      "excerpt": "The spring-ai-rag-starter backend is built with Spring Boot 3.5.16 and Spring AI 1.0.9. It stores document chunks in pgvector and generates answers with a local Ollama chat model."
+    },
+    {
+      "source": "sample-notes.txt",
+      "chunkIndex": 0,
+      "excerpt": "Spring AI RAG starter ingestion check. This small text file is uploaded to prove the full path works: Tika reads it, TokenTextSplitter chunks it, Ollama embeds the chunks with nomic-embed-text, and..."
+    }
+  ]
+}
+```
+
+How it behaves:
+
+- `sources` lists every retrieved chunk in retrieval order, nothing is deduplicated.
+- `excerpt` is the chunk text collapsed to a single line and truncated at 200 characters.
+- When no chunk passes `RAG_SIMILARITY_THRESHOLD`, the model is not called at all.
+  The API answers with the honest short-circuit:
+  `{"answer":"The documents do not contain that information.","sources":[]}`
+
+Retrieval is configured with environment variables:
+
+| Variable                 | Default | Meaning                              |
+|--------------------------|---------|--------------------------------------|
+| `RAG_TOP_K`              | 4       | Maximum number of chunks per question |
+| `RAG_SIMILARITY_THRESHOLD` | 0.5   | Minimum similarity score for a chunk  |
 
 ## Switching the embedding provider
 
