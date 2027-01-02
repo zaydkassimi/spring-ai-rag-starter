@@ -1,65 +1,144 @@
 # spring-ai-rag-starter
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Java](https://img.shields.io/badge/Java-21-blue.svg)](https://openjdk.org/projects/jdk/21/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-6db33f.svg)](https://spring.io/projects/spring-boot)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5.3-black.svg)](https://nextjs.org/)
+
 Chat with your PDFs. Full-stack RAG starter with Spring AI, pgvector and Next.js. Run 100% local with Ollama, no API key needed, or plug in OpenAI/Groq. Answers with sources.
 
-**Status:** work in progress, built step by step.
+![Documents panel on the left with six ingested files, chat on the right with starter questions](docs/screenshots/frontend-documents.png)
 
-## Planned stack
+## Features
 
-- **Backend:** Spring Boot 3.5 (Java 21), Spring AI 1.0, Maven
-- **Database:** PostgreSQL 16 with the pgvector extension
-- **Frontend:** Next.js
-- **Models:** Ollama for 100% local runs, or OpenAI / Groq in the cloud
+- **Drag and drop upload**: PDF, TXT and MD files up to 10 MB, with progress and inline API errors.
+- **Real ingestion pipeline**: Tika extracts the text, Spring AI splits it into chunks, embeddings land in pgvector.
+- **Grounded answers**: each question retrieves the closest chunks and the model answers only from them.
+- **Sources on every answer**: file name, chunk index and a text excerpt for each retrieved chunk.
+- **Honest short-circuit**: when no chunk passes the similarity threshold the API returns `sources: []` instead of guessing.
+- **Clean dark UI**: one page, documents on the left, chat on the right, stacked on mobile.
+- **No CORS setup**: the browser only talks to Next.js, a rewrite proxies `/api` to the backend.
+- **Two model profiles**: `ollama` (100% local, default) and `openai` (cloud).
 
-## Roadmap
+## Architecture
 
-- [x] Step 1: Project scaffold (Spring Boot backend, Docker Compose, repo setup)
-- [x] Step 2: PDF ingestion (chunking and embeddings into pgvector)
-- [x] Step 3: Chat endpoint with retrieval and source citations
-- [x] Step 4: Next.js chat frontend showing answers with sources
-- [ ] Step 5: Ollama local profile and OpenAI/Groq cloud profiles
-
-## Getting started
-
-```bash
-# Pull the models used by the local profile (first run only)
-ollama pull qwen2.5:3b
-ollama pull nomic-embed-text
-
-# Start PostgreSQL with pgvector
-docker compose up -d postgres
-
-# Run the backend (Java 21 required). Defaults to the local ollama profile.
-mvn -f backend/pom.xml spring-boot:run
-
-# Health check
-curl http://localhost:8080/api/health
+```text
+Browser (localhost:3000)
+   |
+   |  /api/*  (Next.js rewrite proxy, no CORS needed)
+   v
+Next.js frontend  (React 19, TypeScript, Tailwind)
+   |
+   |  plain HTTP to localhost:8080
+   v
+Spring Boot backend
+   |-- POST /api/documents   Tika -> chunking -> embedding -> pgvector
+   |-- GET  /api/documents   read the vector_store table
+   '-- POST /api/chat        retrieve chunks -> chat model -> answer + sources
+            |                                    |
+            v                                    v
+PostgreSQL 16 + pgvector (:55432)      Ollama (:11434) or OpenAI API
 ```
 
-Copy `.env.example` to `.env` and adjust values as needed. Docker Compose reads
-`.env` directly; backend variables are read from the environment, so export them
-in your shell or set them in your IDE run configuration.
+## Stack
 
-If port 5432 is already taken on your machine (for example by another local
-PostgreSQL), set `POSTGRES_PORT` in `.env` and point `SPRING_DATASOURCE_URL` at
-the same port.
+| Layer | Choice |
+|---|---|
+| Backend | Java 21, Spring Boot 3.5.16, Spring AI 1.0.9, Maven |
+| Frontend | Next.js 16.5.3, React 19.3.1, TypeScript, Tailwind CSS 4 |
+| AI models | Ollama with `qwen3:4b-instruct` and `nomic-embed-text` by default, OpenAI (`gpt-4o-mini`, `text-embedding-3-small`) on request |
+| Database | PostgreSQL 16 with the pgvector extension |
 
-## Ingesting documents (step 2)
+## Quickstart
 
-Supported types: `pdf`, `txt`, `md`, up to 10 MB per file. Empty files, unsupported
-types and files without extractable text are rejected with HTTP 400.
+Three steps: database, backend, frontend. Java 21, Node 20+ and Docker are required.
 
 ```bash
-# Upload a document: it is read with Tika, split into chunks, embedded and
-# stored in the vector_store table
+# 1. Database: PostgreSQL with pgvector on host port 55432
+cp .env.example .env
+docker compose up -d postgres
+
+# 2. Backend. Pull the Ollama models once, set the variables, start.
+ollama pull qwen3:4b-instruct
+ollama pull nomic-embed-text
+export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:55432/ragdb
+export SPRING_DATASOURCE_USERNAME=rag
+export SPRING_DATASOURCE_PASSWORD=rag
+export OLLAMA_CHAT_MODEL=qwen3:4b-instruct
+export OLLAMA_EMBED_MODEL=nomic-embed-text
+mvn -f backend/pom.xml spring-boot:run
+
+# Health check, in a second terminal
+curl http://localhost:8080/api/health
+# {"status":"UP","project":"spring-ai-rag-starter"}
+
+# 3. Frontend
+cd frontend
+npm install
+npm run dev
+# Open http://localhost:3000
+```
+
+Docker Compose reads `.env` directly, so step 1 puts PostgreSQL on port 55432
+with the credentials the backend expects. The backend reads its variables from
+the environment: export them as above, load the whole file with
+`set -a; . ./.env; set +a`, or set them in your IDE run configuration. On
+PowerShell use `$env:NAME = "value"` for the same names.
+
+The rewrite target for `/api` defaults to `http://localhost:8080`. Override it
+with `NEXT_PUBLIC_API_URL` or the server-side `API_URL`, see
+`frontend/.env.example`.
+
+## Profiles
+
+`SPRING_PROFILES_ACTIVE` selects the model provider. The default is `ollama`.
+
+| Profile | Provider | API key | Chat model | Embedding model | Dimensions |
+|---|---|---|---|---|---|
+| `ollama` (default) | local Ollama server | none | `qwen3:4b-instruct` | `nomic-embed-text` | 768 |
+| `openai` | OpenAI cloud | `OPENAI_API_KEY` | `gpt-4o-mini` | `text-embedding-3-small` | 1536 |
+
+```bash
+# Run the backend against OpenAI instead of Ollama
+export SPRING_PROFILES_ACTIVE=openai
+export OPENAI_API_KEY=your-key-here
+mvn -f backend/pom.xml spring-boot:run
+```
+
+Without `OLLAMA_CHAT_MODEL` the backend falls back to its built-in default
+`qwen2.5:3b`.
+
+A different embedding model usually means different vector dimensions. Switching
+from `ollama` (768) to `openai` (1536) means the existing vectors no longer fit
+the table, so drop it and re-ingest everything:
+
+```bash
+docker compose exec postgres psql -U rag -d ragdb -c "DROP TABLE IF EXISTS vector_store;"
+```
+
+The table is recreated on the next backend start.
+
+## API
+
+All routes live under `/api`. Errors always come back as `{"error":"..."}`.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/health` | Liveness check |
+| POST | `/api/documents` | Upload a document (multipart field `file`) |
+| GET | `/api/documents` | List ingested documents |
+| POST | `/api/chat` | Ask a question (JSON body `{"question":"..."}`) |
+
+```bash
+# Upload: read with Tika, split into chunks, embedded and stored
 curl -F "file=@./notes.txt" http://localhost:8080/api/documents
 # {"source":"notes.txt","chunks":1,"status":"INGESTED"}
 
-# List ingested documents with chunk counts and last upload time
+# List with chunk counts and last upload time
 curl http://localhost:8080/api/documents
 # [{"source":"notes.txt","chunks":1,"lastUploaded":"2026-07-12T09:30:00.000Z"}]
 
-# Unsupported types are rejected with a clear error
+# Unsupported types, empty files and files without text are rejected
 curl -F "file=@./photo.png" http://localhost:8080/api/documents
 # HTTP 400 {"error":"Unsupported file type 'photo.png'. Supported types: pdf, txt, md."}
 ```
@@ -67,27 +146,14 @@ curl -F "file=@./photo.png" http://localhost:8080/api/documents
 Every chunk is stored with three metadata fields: `source` (file name),
 `chunkIndex` (0-based position) and `uploadedAt` (fixed-width UTC timestamp).
 
-## Chatting (step 3)
-
-`POST /api/chat` retrieves the chunks closest to your question and asks the chat
-model to answer only from them. The default chat model is `qwen2.5:3b`; set
-`OLLAMA_CHAT_MODEL` to use another installed model without touching the config.
-
 ```bash
 # Ask a question about the ingested documents
 curl -X POST http://localhost:8080/api/chat \
   -H "Content-Type: application/json" \
   -d '{"question":"Which Spring Boot version does the backend use?"}'
-
-# Blank and missing questions are rejected
-curl -X POST http://localhost:8080/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"question":"   "}'
-# HTTP 400 {"error":"Question must not be blank."}
 ```
 
-A real response from a local run (Ollama `qwen3:4b-instruct`, `fact-check.txt`
-and `sample-notes.txt` ingested):
+A real response from a local run (Ollama `qwen3:4b-instruct`):
 
 ```json
 {
@@ -111,74 +177,55 @@ How it behaves:
 
 - `sources` lists every retrieved chunk in retrieval order, nothing is deduplicated.
 - `excerpt` is the chunk text collapsed to a single line and truncated at 200 characters.
-- When no chunk passes `RAG_SIMILARITY_THRESHOLD`, the model is not called at all.
-  The API answers with the honest short-circuit:
+- When no chunk passes `RAG_SIMILARITY_THRESHOLD`, the model is not called at all:
   `{"answer":"The documents do not contain that information.","sources":[]}`
+- A blank question is rejected: HTTP 400 `{"error":"Question must not be blank."}`
 
 Retrieval is configured with environment variables:
 
-| Variable                 | Default | Meaning                              |
-|--------------------------|---------|--------------------------------------|
-| `RAG_TOP_K`              | 4       | Maximum number of chunks per question |
-| `RAG_SIMILARITY_THRESHOLD` | 0.5   | Minimum similarity score for a chunk  |
+| Variable                   | Default | Meaning                              |
+|----------------------------|---------|--------------------------------------|
+| `RAG_TOP_K`                | 4       | Maximum number of chunks per question |
+| `RAG_SIMILARITY_THRESHOLD` | 0.5     | Minimum similarity score for a chunk  |
 
-## Frontend (step 4)
+The frontend shows the same data in the chat panel: the question, the plain
+text answer, and one card per source with the file name, chunk index and
+excerpt.
 
-The Next.js frontend is a single page: documents on the left, chat on the right,
-dark theme, stacked on mobile. The browser only talks to the Next.js origin;
-a rewrite in `frontend/next.config.ts` proxies `/api` requests to the Spring Boot
-backend, so the backend needs no CORS configuration.
-
-```bash
-# Full local run sequence, backend first
-docker compose up -d postgres
-mvn -f backend/pom.xml spring-boot:run
-
-# Second terminal, frontend next
-cd frontend
-npm install
-npm run dev
-# Open http://localhost:3000
-```
-
-The rewrite target defaults to `http://localhost:8080`. Override it with
-`NEXT_PUBLIC_API_URL` or the server-side `API_URL`, see `frontend/.env.example`.
-
-In the browser: drop a PDF, TXT, or MD file into the documents panel (up to
-10 MB, progress and API errors are shown inline), then ask questions in the
-chat panel. Every answer lists the source chunks it came from.
-
-> Screenshot placeholder for step 6: replace this line with a screenshot of the
-> chat page once screenshots exist.
-
-## Switching the embedding provider
-
-The profiles use different embedding models, and a different model usually means
-different vector dimensions:
-
-| Profile | Embedding model      | Dimensions |
-|---------|----------------------|------------|
-| ollama  | nomic-embed-text     | 768        |
-| openai  | text-embedding-3-small | 1536     |
-
-Switching the provider changes the vector dimensions (768 to 1536), so the
-existing vectors no longer fit the table. Drop the vector table and re-ingest
-everything:
-
-```bash
-docker compose exec postgres psql -U rag -d ragdb -c "DROP TABLE IF EXISTS vector_store;"
-```
-
-The table is recreated on the next backend start.
+![A real chat answer with four source cards showing file name, chunk index and excerpt](docs/screenshots/frontend-chat-sources.png)
 
 ## Tests
 
 ```bash
+# Backend: unit and MVC tests, no Docker, no Ollama, no API key needed
 mvn -f backend/pom.xml test
+
+# Frontend: type check and production build
+cd frontend
+npm run build
 ```
 
-The test suite runs without Docker, without Ollama and without an API key.
+## Known limits
+
+- Re-ingesting a file does not deduplicate: the new chunks are stored next to
+  the old ones. Drop `vector_store` and upload again for a clean slate.
+- 10 MB per file, `pdf`, `txt` and `md` only.
+- No authentication, this is meant for local development.
+- The Groq cloud profile is not implemented yet.
+
+## Roadmap
+
+- [x] Step 1: Project scaffold (Spring Boot backend, Docker Compose, repo setup)
+- [x] Step 2: PDF ingestion (chunking and embeddings into pgvector)
+- [x] Step 3: Chat endpoint with retrieval and source citations
+- [x] Step 4: Next.js chat frontend showing answers with sources
+- [x] Step 5: Final polish (README, screenshots, run instructions)
+- [ ] Groq cloud profile
 
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Author
+
+Zayd Kassimi. Portfolio: [zaydkassimi.me](https://zaydkassimi.me).
